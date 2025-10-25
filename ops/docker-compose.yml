@@ -1,0 +1,78 @@
+version: "3.9"
+name: hexstay
+services:
+  postgres:
+    build:
+      context: ./postgres
+      dockerfile: Dockerfile
+    environment:
+      POSTGRES_DB: hexstay
+      POSTGRES_USER: hexstay
+      POSTGRES_PASSWORD: hexstay
+      TZ: UTC
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hexstay -d hexstay"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    command: ["redis-server","--appendonly","yes"]
+    volumes: [ "redisdata:/data" ]
+
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    env_file: .env.api
+    ports: ["8080:8080"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD","curl","-f","http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+
+  stripe-cli:
+    image: stripe/stripe-cli:latest
+    environment:
+      STRIPE_API_KEY: ${STRIPE_API_KEY:-rk_test_xxx}
+    command: [
+      "listen",
+      "--forward-to","api:8080/webhooks/stripe",
+      "--events","payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled"
+    ]
+    depends_on:
+      - api
+
+  pgadmin:
+    image: dpage/pgadmin4:8
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@local
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports: ["8081:80"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    environment:
+      REDIS_HOSTS: local:redis:6379
+    ports: ["8082:8081"]
+    depends_on:
+      - redis
+
+volumes:
+  pgdata:
+  redisdata:

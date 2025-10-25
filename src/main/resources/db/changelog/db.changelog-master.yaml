@@ -1,0 +1,14 @@
+databaseChangeLog:
+  - changeSet:
+      id: 0001-core
+      author: hexstay
+      labels: core
+      runOnChange: false
+      changes:
+        - sqlFile:
+            dbms: postgresql
+            path: classpath:db/changelog/0001-core.sql
+            encoding: utf8
+            relativeToChangelogFile: false
+            splitStatements: true
+            endDelimiter: ;

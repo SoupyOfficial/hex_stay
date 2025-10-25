@@ -1,0 +1,294 @@
+openapi: 3.1.0
+info:
+  title: HexStay API
+  version: 0.1.0
+servers:
+  - url: https://api.hexstay.local
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      summary: Login with email/password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: JWT tokens
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthTokens' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /hotels/{id}/calendar:
+    get:
+      summary: Availability calendar
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { format: uuid, type: string }
+        - in: query
+          name: from
+          required: true
+          schema: { type: string, format: date }
+        - in: query
+          name: to
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Per-day availability counts by room type
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hotelId: { type: string, format: uuid }
+                  days:
+                    type: array
+                    items: { $ref: '#/components/schemas/CalendarDay' }
+
+  /bookings:
+    post:
+      summary: Create HOLD booking and PaymentIntent
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BookingCreateRequest' }
+      responses:
+        '201':
+          description: Created
+          headers:
+            Idempotent-Replay:
+              schema: { type: boolean }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookingCreateResponse' }
+        '409': { description: Conflict on nights }
+
+  /bookings/{id}/confirm:
+    post:
+      summary: Confirm booking after successful payment
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                paymentIntentId: { type: string }
+      responses:
+        '200': { description: Confirmed, content: { application/json: { schema: { $ref: '#/components/schemas/Booking' }}}}
+        '412': { description: Precondition failed on optimistic lock or availability recheck }
+
+  /payments/intent:
+    post:
+      summary: Create Stripe PaymentIntent for a booking
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentIntentRequest' }
+      responses:
+        '200':
+          description: Client secret
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentIntentResponse' }
+
+  /webhooks/stripe:
+    post:
+      summary: Stripe webhook endpoint
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: {} }
+      responses:
+        '200': { description: Acknowledged }
+
+  /ical/{hotelId}/import:
+    post:
+      summary: Import iCal feed
+      parameters:
+        - in: path
+          name: hotelId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          text/calendar:
+            schema: { type: string }
+      responses:
+        '202': { description: Import scheduled }
+
+  /ical/{hotelId}/export:
+    get:
+      summary: Export reservations/blocks as ICS
+      parameters:
+        - in: path
+          name: hotelId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: scope
+          schema: { type: string, enum: [bookings, blocks, all], default: all }
+      responses:
+        '200':
+          description: ICS
+          content:
+            text/calendar:
+              schema: { type: string }
+
+  /waitlist:
+    post:
+      summary: Add to waitlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WaitlistRequest' }
+      responses:
+        '202': { description: Accepted }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+
+    AuthTokens:
+      type: object
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        expiresIn: { type: integer }
+
+    CalendarDay:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        availabilityByRoomType:
+          type: array
+          items:
+            type: object
+            properties:
+              roomTypeId: { type: string, format: uuid }
+              available: { type: integer, minimum: 0 }
+              minPrice: { type: number }
+
+    BookingCreateRequest:
+      type: object
+      required: [hotelId, roomId, checkIn, checkOut, customer, ratePlanId, currency]
+      properties:
+        hotelId: { type: string, format: uuid }
+        roomId: { type: string, format: uuid }
+        ratePlanId: { type: string, format: uuid }
+        checkIn: { type: string, format: date }
+        checkOut: { type: string, format: date }
+        currency: { type: string }
+        customer:
+          type: object
+          required: [email, name]
+          properties:
+            id: { type: string, format: uuid, nullable: true }
+            email: { type: string, format: email }
+            name: { type: string }
+            phone: { type: string }
+
+    BookingCreateResponse:
+      type: object
+      properties:
+        bookingId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/BookingStatus' }
+        amount: { type: number }
+        currency: { type: string }
+        clientSecret: { type: string }
+
+    BookingStatus:
+      type: string
+      enum: [HOLD, CONFIRMED, CANCELLED, EXPIRED, REFUNDED]
+
+    Booking:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        hotelId: { type: string, format: uuid }
+        roomId: { type: string, format: uuid }
+        ratePlanId: { type: string, format: uuid }
+        checkIn: { type: string, format: date }
+        checkOut: { type: string, format: date }
+        status: { $ref: '#/components/schemas/BookingStatus' }
+        totalAmount: { type: number }
+        currency: { type: string }
+        version: { type: integer }
+
+    PaymentIntentRequest:
+      type: object
+      required: [bookingId, amount, currency]
+      properties:
+        bookingId: { type: string, format: uuid }
+        amount: { type: number }
+        currency: { type: string }
+
+    PaymentIntentResponse:
+      type: object
+      properties:
+        paymentIntentId: { type: string }
+        clientSecret: { type: string }
+
+    WaitlistRequest:
+      type: object
+      required: [hotelId, roomTypeId, fromDate, toDate, partySize, email]
+      properties:
+        hotelId: { type: string, format: uuid }
+        roomTypeId: { type: string, format: uuid }
+        fromDate: { type: string, format: date }
+        toDate: { type: string, format: date }
+        partySize: { type: integer, minimum: 1 }
+        email: { type: string, format: email }
