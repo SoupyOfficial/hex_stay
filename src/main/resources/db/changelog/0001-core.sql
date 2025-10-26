@@ -102,25 +102,10 @@ CREATE TABLE booking_nights (
   room_id    UUID NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
   stay_date  DATE NOT NULL,
   PRIMARY KEY (room_id, stay_date)
-);
+) PARTITION BY RANGE (stay_date);
 
--- Guarded pg_partman parent creation; safe if extension not present
-DO $$
-BEGIN
-  IF to_regproc('partman.create_parent') IS NOT NULL THEN
-    PERFORM partman.create_parent(
-      p_parent_table := 'public.booking_nights',
-      p_control := 'stay_date',
-      p_type := 'native',
-      p_interval := 'monthly',
-      p_premake := 6,
-      p_start_partition := to_char((CURRENT_DATE - INTERVAL '1 month')::date, 'YYYY-MM-01')
-    );
-  ELSE
-    RAISE NOTICE 'pg_partman not available; skipping partition parent creation';
-  END IF;
-END
-$$;
+-- Partitioning registration moved to a dedicated Liquibase changeset to avoid
+-- SQL splitting issues within DO $$ ... $$ blocks.
 
 CREATE TABLE payments (
   id              UUID PRIMARY KEY,

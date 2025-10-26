@@ -1,0 +1,88 @@
+[
+  {
+    "id": "BK-0123",
+    "title": "Confirm booking revalidation",
+    "type": "feature",
+    "area": "api.booking",
+    "status": "todo",
+    "impact": 5,
+    "urgency": 4,
+    "effort": 3,
+    "risk": 3,
+    "deps": ["BK-0101"],
+    "dod": [
+      "unit tests added",
+      "integration tests pass",
+      "OpenAPI updated",
+      "metrics + logs added",
+      "docs updated"
+    ]
+  },
+  {
+    "id": "BK-0101",
+    "title": "Idempotent Booking POST (header + replay)",
+    "type": "bug",
+    "area": "api.booking",
+    "status": "done",
+    "impact": 5,
+    "urgency": 5,
+    "effort": 2,
+    "risk": 2,
+    "deps": [],
+    "dod": [
+      "idempotency key persisted",
+      "replay returns same response",
+      "conflict-free nights enforced"
+    ]
+  },
+  {
+    "id": "SEC-0001",
+    "title": "Problem+JSON global error handler + validation",
+    "type": "security",
+    "area": "api.platform",
+    "status": "todo",
+    "impact": 4,
+    "urgency": 3,
+    "effort": 2,
+    "risk": 2,
+    "deps": [],
+    "dod": [
+      "RFC7807 responses wired",
+      "input DTO validation annotated",
+      "tests for 400/401/403/404"
+    ]
+  },
+  {
+    "id": "PERF-0001",
+    "title": "Per-night Redis mutex and contention metric",
+    "type": "perf",
+    "area": "api.booking",
+    "status": "todo",
+    "impact": 4,
+    "urgency": 3,
+    "effort": 3,
+    "risk": 3,
+    "deps": [],
+    "dod": [
+      "mutex with TTL 15m",
+      "p95 booking POST < 500ms",
+      "lock contention <2% metric"
+    ]
+  },
+  {
+    "id": "CH-0001",
+    "title": "Wire springdoc-openapi and expose /v3 docs",
+    "type": "chore",
+    "area": "api.platform",
+    "status": "todo",
+    "impact": 3,
+    "urgency": 2,
+    "effort": 1,
+    "risk": 1,
+    "deps": [],
+    "dod": [
+      "/v3/api-docs available",
+      "Swagger UI behind auth or dev only"
+    ]
+  }
+]

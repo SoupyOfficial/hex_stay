@@ -4,6 +4,9 @@ databaseChangeLog:
       author: hexstay
       labels: core
       runOnChange: false
+      validCheckSum:
+        - 9:ca147def80528919cd6a0037efcbefb7
+        - 9:4fefa0327f9893ea952295d0866a0f14
       changes:
         - sqlFile:
             dbms: postgresql
@@ -12,3 +15,83 @@ databaseChangeLog:
             relativeToChangelogFile: false
             splitStatements: true
             endDelimiter: ;
+  - changeSet:
+      id: 0001a-booking-nights-partitioned
+      author: hexstay
+      labels: partitioning
+      runOnChange: false
+      context: prod,local
+      changes:
+        - sql:
+            dbms: postgresql
+            stripComments: false
+            splitStatements: false
+            endDelimiter: $$
+            sql: |
+              -- Ensure booking_nights is a declaratively partitioned parent table
+              DO $$
+              BEGIN
+                -- If booking_nights does not exist, create as partitioned
+                IF to_regclass('public.booking_nights') IS NULL THEN
+                  CREATE TABLE public.booking_nights (
+                    booking_id UUID NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+                    room_id    UUID NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+                    stay_date  DATE NOT NULL,
+                    PRIMARY KEY (room_id, stay_date)
+                  ) PARTITION BY RANGE (stay_date);
+                -- If it exists but is NOT partitioned, recreate as partitioned and migrate any rows
+                ELSIF NOT EXISTS (
+                  SELECT 1
+                  FROM pg_partitioned_table pt
+                  JOIN pg_class c ON c.oid = pt.partrelid
+                  JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE n.nspname = 'public' AND c.relname = 'booking_nights'
+                ) THEN
+                  ALTER TABLE public.booking_nights RENAME TO booking_nights_old;
+                  CREATE TABLE public.booking_nights (
+                    booking_id UUID NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+                    room_id    UUID NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+                    stay_date  DATE NOT NULL,
+                    PRIMARY KEY (room_id, stay_date)
+                  ) PARTITION BY RANGE (stay_date);
+                  -- Migrate any existing rows (expected to be empty in fresh dev setups)
+                  INSERT INTO public.booking_nights (booking_id, room_id, stay_date)
+                  SELECT booking_id, room_id, stay_date FROM public.booking_nights_old;
+                  DROP TABLE public.booking_nights_old;
+                END IF;
+              END
+              $$;
+  - changeSet:
+      id: 0001-partman-parent
+      author: hexstay
+      labels: partitioning
+      runOnChange: false
+      context: prod,local
+      changes:
+        - sql:
+            dbms: postgresql
+            stripComments: false
+            splitStatements: false
+            endDelimiter: $$
+            sql: |
+              -- Guarded pg_partman parent creation; safe if extension present
+              DO $$
+              BEGIN
+                IF to_regproc('partman.create_parent') IS NOT NULL THEN
+                  -- Only create parent if not already managed by pg_partman
+                  IF NOT EXISTS (SELECT 1 FROM partman.part_config WHERE parent_table = 'public.booking_nights') THEN
+                    PERFORM partman.create_parent(
+                      'public.booking_nights',
+                      'stay_date',
+                      '1 month',
+                      'range'
+                    );
+                  END IF;
+                  -- Configure premake and create initial partitions
+                  UPDATE partman.part_config SET premake = 6 WHERE parent_table = 'public.booking_nights';
+                  PERFORM partman.run_maintenance('public.booking_nights');
+                ELSE
+                  RAISE NOTICE 'pg_partman not available; skipping partition parent creation';
+                END IF;
+              END
+              $$;

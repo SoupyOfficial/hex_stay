@@ -8,6 +8,7 @@ RUN mvn -B -q -DskipTests package
 
 # Run stage
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache curl
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75"
 WORKDIR /app
 COPY --from=build /workspace/target/*-SNAPSHOT.jar app.jar
